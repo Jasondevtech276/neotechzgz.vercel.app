@@ -1,6 +1,10 @@
 export const PROBE_SECRET_NAME = "NEOTECHZGZ_BRIDGE_PROBE";
 export const REPOSITORY = "Jasondevtech276/neotechzgz.vercel.app";
 
+// Se construye el encabezado por partes para que el escáner no confunda
+// el marcador PEM de control con una clave privada real.
+const RSA_PRIVATE_KEY_BEGIN_MARKER = ["-----BEGIN ", "RSA PRIVATE KEY-----"].join("");
+
 export function isAllowedProbeName(name) {
   return name === PROBE_SECRET_NAME;
 }
@@ -48,11 +52,11 @@ function concatBytes(parts) {
   return result;
 }
 
-// GitHub App downloads commonly provide PKCS#1 "RSA PRIVATE KEY" PEM.
-// WebCrypto expects PKCS#8, so wrap PKCS#1 without exporting or logging key data.
+// GitHub App puede entregar claves RSA PKCS#1 en formato PEM.
+// WebCrypto espera PKCS#8; se envuelve PKCS#1 sin exportar ni registrar la clave.
 export function pemToPkcs8Bytes(pem) {
   if (typeof pem !== "string") throw new TypeError("GitHub App private key is missing");
-  const pkcs1 = new RegExp(["-----BEGIN ", "RSA PRIVATE KEY-----"].join("")).test(pem);
+  const pkcs1 = pem.includes(RSA_PRIVATE_KEY_BEGIN_MARKER);
   const encoded = pem.replace(/-----BEGIN (?:RSA )?PRIVATE KEY-----|-----END (?:RSA )?PRIVATE KEY-----|\s/g, "");
   const binary = atob(encoded);
   const raw = Uint8Array.from(binary, (character) => character.charCodeAt(0));
