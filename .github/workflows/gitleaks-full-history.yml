@@ -28,6 +28,23 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Verify Gitleaks detects a synthetic GitHub token
+        env:
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
+        shell: bash
+        run: |
+          set -uo pipefail
+          set +e
+          printf '%s\n' 'token=[REDACTED_GITHUB_PAT]' |
+            docker run --rm -i "${GITLEAKS_IMAGE}" stdin --redact=100 --exit-code 1
+          smoke_status=$?
+          set -e
+          if [[ "${smoke_status}" -ne 1 ]]; then
+            echo "ERROR: Gitleaks no detectó el token sintético; se bloquea el escaneo."
+            exit 2
+          fi
+          echo "Gitleaks smoke test: PASS"
+
       - name: Scan every fetched ref with pinned Gitleaks
         env:
           GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
