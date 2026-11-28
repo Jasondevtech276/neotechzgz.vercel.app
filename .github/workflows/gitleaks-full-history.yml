@@ -35,9 +35,13 @@ jobs:
         run: |
           set -uo pipefail
           set +e
-          printf '%s\n' 'token=[REDACTED_GITHUB_PAT]' |
-            docker run --rm -i "${GITLEAKS_IMAGE}" stdin --redact=100 --exit-code 1
-          smoke_status=$?
+          python3 - <<'PY' | docker run --rm -i "${GITLEAKS_IMAGE}" stdin --redact=100 --exit-code 1
+          import secrets
+          import string
+          alphabet = string.ascii_letters + string.digits
+          print("token=ghp_" + "".join(secrets.choice(alphabet) for _ in range(36)))
+          PY
+          smoke_status=${PIPESTATUS[1]}
           set -e
           if [[ "${smoke_status}" -ne 1 ]]; then
             echo "ERROR: Gitleaks no detectó el token sintético; se bloquea el escaneo."
