@@ -1,20 +1,41 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { createRateLimitPrefix } from '../lib/rate-limit-prefix.mjs'
 
-const source = readFileSync(
-  new URL('../lib/rate-limit.ts', import.meta.url),
-  'utf8',
-)
-
-test('rate-limit counters are separated by Vercel environment', () => {
-  assert.match(source, /process\.env\.VERCEL_ENV/)
-  assert.match(source, /process\.env\.NODE_ENV/)
-  assert.match(source, /prefix: limiterPrefix/)
+test('usa un namespace compartido y separado por entorno', () => {
+  assert.equal(
+    createRateLimitPrefix({ vercelEnvironment: 'production', nodeEnvironment: 'production' }),
+    'neotech:api:production:shared',
+  )
+  assert.equal(
+    createRateLimitPrefix({ vercelEnvironment: 'development', nodeEnvironment: 'development' }),
+    'neotech:api:development:shared',
+  )
 })
 
-test('Preview counters are separated by sanitized Git branch', () => {
-  assert.match(source, /process\.env\.VERCEL_GIT_COMMIT_REF/)
-  assert.match(source, /replace\(\/\[\^a-zA-Z0-9_-/)
-  assert.match(source, /slice\(0, 64\)/)
+test('cada rama Preview tiene un namespace propio y determinista', () => {
+  const first = createRateLimitPrefix({ vercelEnvironment: 'preview', branchRef: 'feature/login' })
+  const second = createRateLimitPrefix({ vercelEnvironment: 'preview', branchRef: 'feature:login' })
+  assert.equal(first, createRateLimitPrefix({ vercelEnvironment: 'preview', branchRef: 'feature/login' }))
+  assert.notEqual(first, second)
+  assert.match(first, /^neotech:api:preview:feature-login-[a-f0-9]{12}$/)
+})
+
+test('limita la longitud del namespace aunque la rama sea extensa', () => {
+  const prefix = createRateLimitPrefix({
+    vercelEnvironment: 'preview',
+    branchRef: 'feature/'.padEnd(500, 'x'),
+  })
+  assert.ok(prefix.length <= 64)
+})
+
+test('usa fallback seguro para entorno desconocido y rama ausente', () => {
+  assert.equal(
+    createRateLimitPrefix({ vercelEnvironment: 'unexpected', nodeEnvironment: 'production' }),
+    'neotech:api:production:shared',
+  )
+  assert.match(
+    createRateLimitPrefix({ vercelEnvironment: 'preview' }),
+    /^neotech:api:preview:preview-[a-f0-9]{12}$/,
+  )
 })
