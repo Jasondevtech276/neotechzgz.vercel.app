@@ -1,17 +1,16 @@
 import { Ratelimit } from '@upstash/ratelimit'
 import { Redis } from '@upstash/redis'
+import { createRateLimitPrefix } from './rate-limit-prefix.mjs'
 
 const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL
 const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN
 
-// Separa los contadores de producción, desarrollo y cada rama Preview.
-const vercelEnvironment = process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'development'
-const previewBranch = vercelEnvironment === 'preview'
-  ? (process.env.VERCEL_GIT_COMMIT_REF ?? 'preview')
-      .replace(/[^a-zA-Z0-9_-]/g, '_')
-      .slice(0, 64)
-  : 'shared'
-const limiterPrefix = `neotech:api:${vercelEnvironment}:${previewBranch}`
+// Separa producción, desarrollo y ramas Preview sin colisiones por truncamiento.
+const limiterPrefix = createRateLimitPrefix({
+  vercelEnvironment: process.env.VERCEL_ENV,
+  nodeEnvironment: process.env.NODE_ENV,
+  branchRef: process.env.VERCEL_GIT_COMMIT_REF,
+})
 
 const redis = url && token ? new Redis({ url, token }) : null
 const limiter = redis
