@@ -33,7 +33,7 @@ jobs:
     name: PostgreSQL 17 migration, RLS and idempotency
     # Manual runs are restricted to the dedicated audit branch.
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/audit/stripe-webhook-test-harness'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
       postgres:
@@ -238,7 +238,7 @@ jobs:
   preview-schema-migration-tests:
     name: Preview schema migration and RLS integration
     if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/audit/stripe-webhook-test-harness'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
       postgres:
