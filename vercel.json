@@ -3,11 +3,5 @@
   "buildCommand": "npm run build",
   "installCommand": "npm ci",
   "cleanUrls": true,
-  "trailingSlash": false,
-  "crons": [
-    {
-      "path": "/api/cron/purge-accounts",
-      "schedule": "0 3 * * *"
-    }
-  ]
+  "trailingSlash": false
 }
