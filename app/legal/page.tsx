@@ -4,7 +4,7 @@ export default function LegalPage() {
       <a href="/" className="account-brand"><span className="brand-mark">N</span><span>NeoTech <em>ZGZ</em></span></a>
       <p className="eyebrow">INFORMACIÓN LEGAL Y PRIVACIDAD</p>
       <h1>Tu tecnología, con reglas claras.</h1>
-      <p className="legal-lede">Información sobre el titular, la privacidad, las cookies y la contratación de servicios de NeoTech ZGZ. Última revisión: 26 de octubre de 2026.</p>
+      <p className="legal-lede">Información sobre el titular, la privacidad, las cookies y la contratación de servicios de NeoTech ZGZ. Última revisión: 3 de diciembre de 2026.</p>
 
       <div className="legal-grid">
         <section id="aviso-legal">
@@ -45,12 +45,12 @@ export default function LegalPage() {
 
         <section>
           <h2>7. Plazos de conservación</h2>
-          <p>Aplicamos conservación limitada por finalidad, no un plazo único para todos los datos. Las consultas sin contratación se eliminan o anonimizan una vez resueltas y cerrado el seguimiento razonable, salvo necesidad justificada para reclamaciones. Los datos de cuenta se eliminan tras tramitar la solicitud, tan pronto como sea técnicamente posible y sin una espera general de 60 días; la ejecución puede depender de la siguiente tarea programada y de la comprobación/cancelación de suscripciones. La documentación contable y justificantes del negocio se conservan durante los plazos legales aplicables —el artículo 30 del Código de Comercio establece seis años para libros, correspondencia, documentación y justificantes empresariales, cuando resulte aplicable—. Las obligaciones tributarias y posibles interrupciones de plazos se evalúan por separado. Los registros de seguridad se limitan al período necesario según el riesgo y la finalidad. Al vencer el plazo, se eliminan o anonimizan los datos cuando sea viable.</p>
+          <p>Aplicamos conservación limitada por finalidad y categoría, no un plazo único para todos los datos. Las consultas sin contratación se conservan solo durante la gestión y el seguimiento razonable de la solicitud, salvo necesidad justificada para formular, ejercer o defender reclamaciones. Las solicitudes de supresión de cuenta se registran y pasan a revisión manual; no existe una purga automática programada ni se promete la eliminación hasta comprobar que se ha ejecutado. La desactivación de acceso y la supresión definitiva son operaciones distintas. La documentación contable y los justificantes empresariales se conservan durante los plazos legales que correspondan —el artículo 30 del Código de Comercio establece seis años para libros, correspondencia, documentación y justificantes concernientes al negocio, cuando resulte aplicable—. Las obligaciones tributarias, los plazos de prescripción y sus posibles interrupciones se evalúan por separado. Los registros de seguridad y las copias de respaldo tienen ciclos de conservación propios, limitados a su finalidad y pendientes de una política interna aprobada antes de automatizar su eliminación. Al vencer el plazo aplicable, los datos se suprimen o anonimizan cuando proceda y sea técnicamente viable.</p>
         </section>
 
         <section>
           <h2>8. Solicitudes de eliminación de cuenta</h2>
-          <p>Al solicitar la eliminación, se cancela la suscripción cuando corresponda y se eliminan los datos de cuenta que ya no sean necesarios. Algunos registros de pagos, facturación o reclamaciones pueden conservarse por obligación legal o para formular, ejercer o defender reclamaciones, con acceso restringido y sin mantenerlos disponibles para usos ordinarios. La supresión de una cuenta no implica automáticamente un reembolso ni elimina obligaciones contractuales pendientes. Si una operación falla, debe reintentarse y revisarse de forma segura; no se afirmará que los datos se han eliminado hasta verificarlo.</p>
+          <p>Al solicitar la supresión, se desactiva el acceso a la cuenta y se registra una solicitud pendiente de revisión manual. La cancelación de suscripciones, si existen, se comprueba por separado; si no puede confirmarse, requiere intervención y no se considera completada. No se ejecuta una eliminación automática de la cuenta. La revisión identifica qué datos deben suprimirse y cuáles deben conservarse por obligación legal o para formular, ejercer o defender reclamaciones, con acceso restringido y sin utilizarlos para finalidades ordinarias. La solicitud no implica automáticamente un reembolso ni extingue obligaciones contractuales pendientes. No se afirmará que los datos han sido eliminados hasta comprobar la ejecución y documentar las excepciones aplicadas.</p>
         </section>
 
         <section>
