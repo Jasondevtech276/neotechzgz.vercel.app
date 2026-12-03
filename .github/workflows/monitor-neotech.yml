@@ -1,0 +1,70 @@
+name: NeoTechZGZ availability monitor
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: neotechzgz-availability-monitor
+  cancel-in-progress: true
+
+jobs:
+  monitor:
+    name: Check public availability, DNS and TLS
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check health endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          host="neotechzgz.vercel.app"
+          body="$(mktemp)"
+          headers="$(mktemp)"
+          trap 'rm -f "$body" "$headers"' EXIT
+
+          curl --fail --silent --show-error \
+            --connect-timeout 5 --max-time 20 \
+            --retry 2 --retry-delay 3 \
+            --dump-header "$headers" \
+            --output "$body" \
+            "https://$host/api/health"
+
+          python3 - "$body" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              payload = json.load(handle)
+
+          if payload.get("ok") is not True or payload.get("service") != "neotechzgz":
+              raise SystemExit("Health endpoint returned an unexpected payload")
+
+          print("HTTP health: PASS")
+          PY
+
+          grep -Eiq '^strict-transport-security:' "$headers"
+          grep -Eiq '^x-content-type-options:[[:space:]]*nosniff' "$headers"
+          grep -Eiq '^x-frame-options:[[:space:]]*DENY' "$headers"
+          echo "Security headers: PASS"
+
+      - name: Check DNS resolution
+        shell: bash
+        run: |
+          set -euo pipefail
+          getent ahosts neotechzgz.vercel.app >/dev/null
+          echo "DNS resolution: PASS"
+
+      - name: Check TLS certificate expiry
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 15 openssl s_client \
+            -connect neotechzgz.vercel.app:443 \
+            -servername neotechzgz.vercel.app </dev/null 2>/dev/null \
+            | openssl x509 -noout -checkend 1814400
+          echo "TLS certificate has more than 21 days remaining"
