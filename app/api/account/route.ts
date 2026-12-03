@@ -4,6 +4,37 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { getStripe } from '@/lib/stripe'
 import { checkRateLimit } from '@/lib/rate-limit'
 
+async function cancelAccountSubscriptions(
+  stripe: ReturnType<typeof getStripe>,
+  payments: Array<{ stripe_subscription_id: string | null; stripe_customer_id: string | null }>,
+) {
+  const subscriptionIds = new Set(payments.map((row) => row.stripe_subscription_id).filter((id): id is string => Boolean(id)))
+  const customerIds = new Set(payments.map((row) => row.stripe_customer_id).filter((id): id is string => Boolean(id)))
+
+  // Incluye suscripciones antiguas asociadas al mismo customer aunque falte su fila de pago.
+  for (const customerId of customerIds) {
+    let startingAfter: string | undefined
+    while (true) {
+      const page = await stripe.subscriptions.list({
+        customer: customerId,
+        status: 'all',
+        limit: 100,
+        ...(startingAfter ? { starting_after: startingAfter } : {}),
+      })
+      for (const subscription of page.data) subscriptionIds.add(subscription.id)
+      if (!page.has_more || page.data.length === 0) break
+      startingAfter = page.data[page.data.length - 1].id
+    }
+  }
+
+  for (const subscriptionId of subscriptionIds) {
+    const subscription = await stripe.subscriptions.retrieve(subscriptionId)
+    if (subscription.status !== 'canceled' && subscription.status !== 'incomplete_expired') {
+      await stripe.subscriptions.cancel(subscriptionId)
+    }
+  }
+}
+
 export async function GET() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
@@ -69,23 +100,17 @@ export async function POST(request: Request) {
   let subscriptionCancellationPending = false
   const { data: payments, error: paymentsError } = await admin
     .from('payments')
-    .select('stripe_subscription_id')
+    .select('stripe_subscription_id,stripe_customer_id')
     .eq('user_id', user.id)
   if (paymentsError) {
     subscriptionCancellationPending = true
   } else {
-    const subscriptionIds = Array.from(new Set((payments ?? [])
-      .map((payment) => payment.stripe_subscription_id as string | null)
-      .filter((id): id is string => Boolean(id))))
-    if (subscriptionIds.length) {
+    const hasSubscriptionReference = (payments ?? []).some((payment) =>
+      Boolean(payment.stripe_subscription_id || payment.stripe_customer_id),
+    )
+    if (hasSubscriptionReference) {
       try {
-        const stripe = getStripe()
-        for (const subscriptionId of subscriptionIds) {
-          const subscription = await stripe.subscriptions.retrieve(subscriptionId)
-          if (subscription.status !== 'canceled' && subscription.status !== 'incomplete_expired') {
-            await stripe.subscriptions.cancel(subscriptionId)
-          }
-        }
+        await cancelAccountSubscriptions(getStripe(), payments ?? [])
       } catch (error) {
         subscriptionCancellationPending = true
         console.error('[account-deletion] Subscription cancellation pending:', error instanceof Error ? error.name : 'UnknownError')
