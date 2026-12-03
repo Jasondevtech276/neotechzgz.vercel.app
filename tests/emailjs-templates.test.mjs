@@ -8,15 +8,14 @@ const quotes = await readFile(new URL('../app/api/quotes/route.ts', import.meta.
 const support = await readFile(new URL('../app/api/support/route.ts', import.meta.url), 'utf8')
 const status = await readFile(new URL('../app/api/admin/quotes/route.ts', import.meta.url), 'utf8')
 
-test('cada flujo selecciona su plantilla EmailJS específica con fallback universal', () => {
-  for (const name of ['CONTACT', 'QUOTE', 'SUPPORT', 'STATUS']) {
-    assert.match(email, new RegExp(`EMAILJS_TEMPLATE_${name}`))
-  }
+test('los flujos usan dos plantillas compatibles con el plan gratuito de EmailJS', () => {
+  assert.match(email, /EMAILJS_TEMPLATE_CONTACT/)
+  assert.match(email, /EMAILJS_TEMPLATE_NOTIFICATION/)
   assert.match(email, /NEXT_PUBLIC_EMAILJS_TEMPLATE_ID/)
   assert.match(contact, /sendEmail\([\s\S]*?\}, 'contact'\)/)
-  assert.match(quotes, /sendEmail\([\s\S]*?\}, 'quote'\)/)
-  assert.match(support, /sendEmail\([\s\S]*?\}, 'support'\)/)
-  assert.match(status, /sendEmail\([\s\S]*?\}, 'status'\)/)
+  assert.match(quotes, /sendEmail\([\s\S]*?\}, 'notification'\)/)
+  assert.match(support, /sendEmail\([\s\S]*?\}, 'notification'\)/)
+  assert.match(status, /sendEmail\([\s\S]*?\}, 'notification'\)/)
 })
 
 test('la clave privada de EmailJS permanece en el módulo server-only', () => {
