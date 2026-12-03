@@ -110,3 +110,19 @@ El workflow no comprueba conectividad de Supabase, Stripe, EmailJS ni el consumo
 ## Criterios de cierre
 
 No fusionar hasta que CI y Preview pasen. No activar pagos Live, cron de borrado ni poda automática de backups hasta completar las pruebas y aprobaciones indicadas. Mantener el despliegue actual como rollback.
+
+
+## Validación de Preview — 4 de diciembre de 2026
+
+Commit probado: `2d6ccfb4e71ce4afdb3f19553b8be945f400914f`.
+
+- GitHub Actions: `Security build gate` SUCCESS; `CodeQL` SUCCESS.
+- Vercel Preview: deployment `dpl_BMbz6c4pSMQE9pxdXCt3aozjKgJK`, READY, región FRA1.
+- `/api/health`: HTTP 200 y JSON `ok=true`.
+- `/api/account` sin sesión: JSON `No autenticado`; no devuelve datos de usuario.
+- `/api/cron/purge-accounts`: 404 en Preview.
+- Home y página legal: renderizan. El banner de cookies muestra Google Analytics para analítica y Meta Pixel para marketing; PostHog se ha retirado del texto de producción por no tener variable Production.
+- Producción `https://neotechzgz.vercel.app/api/health`: responde `ok=true`.
+- Producción `/api/cron/purge-accounts`: todavía responde 401 Unauthorized, por lo que la ruta sigue desplegada en Production aunque no haya programación cron. La retirada solo llegará tras fusionar y desplegar PR #115.
+
+La prueba de Preview no incluyó login real, creación de cuenta, modificación de perfil, inserción de ticket, envío EmailJS, ni pagos. No se enviaron correos ni se realizaron transacciones.
