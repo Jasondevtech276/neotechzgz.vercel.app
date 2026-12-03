@@ -2,7 +2,9 @@ import assert from 'node:assert/strict'
 import { access, readFile } from 'node:fs/promises'
 import test from 'node:test'
 
-const accountPage = await readFile(new URL('../app/account/page.tsx', import.meta.url), 'utf8')\n\nconst accountRoute = await readFile(
+const accountPage = await readFile(new URL('../app/account/page.tsx', import.meta.url), 'utf8')
+
+const accountRoute = await readFile(
   new URL('../app/api/account/route.ts', import.meta.url),
   'utf8',
 )
