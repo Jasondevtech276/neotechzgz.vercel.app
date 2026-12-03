@@ -35,7 +35,7 @@ export default function LegalPage() {
 
         <section>
           <h2>5. Destinatarios y proveedores</h2>
-          <p>Los datos solo se comunicarán cuando sea necesario para prestar el servicio o exista una base jurídica. Según la función utilizada, pueden intervenir proveedores de alojamiento y despliegue (Vercel), autenticación y base de datos (Supabase), pagos (Stripe), analítica (Google Analytics) y publicidad/medición (Meta Pixel); PostHog no está configurado en Production a la fecha de esta revisión y correo electrónico. Estos proveedores actuarán, según el caso, como encargados del tratamiento o responsables independientes. Las autoridades públicas podrán recibir datos cuando la ley lo exija. No vendemos datos personales.</p>
+          <p>Los datos solo se comunicarán cuando sea necesario para prestar el servicio o exista una base jurídica. Según la función utilizada, pueden intervenir proveedores de alojamiento y despliegue (Vercel), autenticación y base de datos (Supabase), pagos (Stripe), analítica (Google Analytics), publicidad/medición (Meta Pixel) y correo electrónico (EmailJS). PostHog no está configurado en Production a la fecha de esta revisión. Estos proveedores actuarán, según el caso, como encargados del tratamiento o responsables independientes. Las autoridades públicas podrán recibir datos cuando la ley lo exija. No vendemos datos personales.</p>
         </section>
 
         <section>
