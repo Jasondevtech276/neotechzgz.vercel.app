@@ -1,6 +1,6 @@
 # Revisión de residencia de datos y preparación normativa
 
-**Fecha de revisión:** 27 de noviembre de 2026  
+**Fecha de revisión:** 3 de diciembre de 2026  
 **Ámbito:** NeoTech ZGZ, actividad desde España, clientes potenciales en UE y mercados internacionales.  
 **Naturaleza:** revisión técnica de preparación; no constituye dictamen jurídico ni certificación.
 
@@ -18,10 +18,12 @@
 
 ### Cloudflare R2
 
-- El bucket actual `neotechzgz-db-backups` está en WEUR, Standard, jurisdicción `default`, y no contiene objetos.
-- WEUR es una ubicación; no equivale a una garantía de residencia exclusiva en la UE.
-- Cloudflare documenta que las restricciones jurisdiccionales garantizan almacenamiento y procesamiento de objetos dentro de la jurisdicción seleccionada. La jurisdicción no se puede cambiar después de crear el bucket.
-- Si se requiere garantía UE, crear un bucket nuevo con jurisdicción `eu` y migrar el flujo de backup antes de subir datos personales. No borrar el bucket actual hasta completar una restauración verificada.
+- El bucket legado `neotechzgz-db-backups` tiene ubicación `WEUR`, jurisdicción `default` y no contiene objetos. No usarlo para nuevas copias con requisito de jurisdicción UE.
+- Existe el bucket `neotechzgz-backups-eu`, creado el 29-11-2026, ubicación `EEUR`, clase `Standard` y jurisdicción `eu`.
+- El bucket `neotechzgz-backups-eu` está vacío: cero objetos en la consulta del 03-12-2026. Su creación no demuestra que haya una copia operativa.
+- Cloudflare documenta que la jurisdicción `eu` garantiza que los objetos se almacenen y procesen dentro de la jurisdicción seleccionada. La jurisdicción no se puede cambiar después de crear el bucket.
+- El workflow de backup de PR #99 es manual y exige el endpoint S3 jurisdiccional `.eu.r2.cloudflarestorage.com`. En su rama se corrigió el nombre de bucket al recurso existente `neotechzgz-backups-eu`; el workflow no se ha ejecutado ni se ha probado una restauración.
+- No declarar completada la estrategia de backups hasta que existan objetos, se verifique Restic y se restaure el dump en una base aislada.
 
 ### Vercel y proveedores externos
 
@@ -92,3 +94,11 @@ La situación fiscal y los contratos comerciales definitivos siguen siendo la fa
 - EUR-Lex — Reglamento (UE) 2024/1689, versión consolidada: https://eur-lex.europa.eu/eli/reg/2024/1689/2026-07-27/eng
 
 **Criterio:** la conformidad legal depende de contratos, procesos y uso real de datos, no únicamente de la región de alojamiento o de pasar pruebas técnicas.
+
+## Actualización operativa — 3 de diciembre de 2026
+
+- Cloudflare no devuelve ninguna zona DNS en la cuenta conectada. El único dominio asociado al proyecto Vercel es `neotechzgz.vercel.app`, verificado por Vercel. No hay un dominio propio bajo gestión DNS de Cloudflare que auditar en esta cuenta.
+- La cuenta Cloudflare tiene enforcement de 2FA desactivado; verificar el MFA individual y el acceso de recuperación antes de habilitar enforcement.
+- La rama de remediación añade una comprobación periódica de disponibilidad, DNS y caducidad TLS mediante GitHub Actions. No comprueba servicios internos ni constituye un SLA.
+- La página legal y el borrador de retención se actualizan para eliminar el plazo genérico de 60 días y describir una revisión manual de solicitudes de supresión.
+- La ubicación de Supabase `eu-west-2` es Reino Unido, no UE. La decisión de adecuación vigente puede ser un mecanismo de transferencia aplicable, pero no equivale a residencia física en la UE ni sustituye DPA, análisis de subencargados y revisión contractual.
