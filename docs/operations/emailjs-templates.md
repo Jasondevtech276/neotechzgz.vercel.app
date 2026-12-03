@@ -4,7 +4,7 @@
 
 ## Límite del plan
 
-El plan gratuito de EmailJS permite hasta dos plantillas y 200 solicitudes mensuales según su página de precios. Por eso se definen exactamente dos plantillas:
+El plan gratuito de EmailJS permite hasta dos plantillas y 200 solicitudes mensuales; conserva el historial detallado durante 7 días. La página de precios indica que el historial puede desactivarse desde la configuración de las plantillas. Por eso se definen exactamente dos plantillas:
 
 1. `contact`: notificación entrante al buzón de NeoTech ZGZ.
 2. `notification`: confirmaciones de presupuesto, ticket y cambios de estado.
@@ -23,7 +23,10 @@ No contratar un plan superior para este diseño.
    - **From Name:** valor fijo `NeoTech ZGZ` (no permitir que el visitante controle el remitente).
    - **From Email:** dirección predeterminada del servicio conectado; no introducir una dirección no verificada.
    - **CC/BCC:** vacíos.
-   - No activar Save Contacts para minimizar la persistencia de datos.
+   - Desactivar el almacenamiento del historial de emails/variables si la opción está disponible en la plantilla; el plan Free conserva el historial 7 días por defecto.
+   - No guardar contactos si la opción está disponible.
+   - Activar MFA en Personal Settings → Security; EmailJS indica que MFA no tiene coste adicional.
+   - El plan Free no incluye Domain Whitelist según la tabla de precios. Mantener el endpoint protegido por rate limit y CAPTCHA si se añade al formulario; no asumir que CORS limita los envíos desde un servidor.
    - No utilizar variables con triple llave `{{{...}}}`; las variables de mensaje deben permanecer escapadas.
 
 ## Plantilla 1 — Contacto
@@ -107,3 +110,20 @@ Mantener:
 6. Revisar historial de EmailJS sin exportar ni guardar datos personales innecesarios.
 
 **Bloqueo actual:** falta acceso autenticado al panel EmailJS para crear las plantillas y obtener sus IDs. No se debe pedir ni pegar una contraseña en el chat. El titular debe iniciar sesión en el panel desde su navegador y después se puede completar la configuración.
+
+
+## Seguridad de la cuenta EmailJS
+
+- Activar MFA en el panel. La documentación oficial indica que no tiene coste adicional.
+- Revisar los servicios conectados y limitar su alcance al correo operativo de NeoTech ZGZ.
+- Desactivar el historial de solicitudes/variables en las plantillas si el panel ofrece ese control. El plan Free muestra 7 días de retención del historial detallado por defecto.
+- No guardar contactos salvo que exista una finalidad y base jurídica documentada.
+- La lista de dominios permitidos no está incluida en el plan Free según la tabla de precios; no describirla como control disponible en este plan.
+- Revisar la cuota mensual de 200 solicitudes y sus avisos. Al llegar al 100 %, EmailJS indica que las solicitudes adicionales se descartan, sin cargos automáticos por exceso.
+
+## Referencias oficiales
+
+- [Precios y límites del plan Free](https://www.emailjs.com/pricing/)
+- [Creación de plantillas](https://www.emailjs.com/docs/user-guide/creating-email-templates/)
+- [Variables dinámicas y secciones condicionales](https://www.emailjs.com/docs/user-guide/dynamic-variables-templates/)
+- [MFA de EmailJS](https://www.emailjs.com/docs/user-guide/multi-factor-authentication/)
