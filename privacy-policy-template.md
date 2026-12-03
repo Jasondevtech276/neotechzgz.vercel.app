@@ -1,87 +1,33 @@
-# Política de Privacidad - NeoTechZGZ
+# Política de privacidad — referencia interna
 
-## Fecha de última actualización: 2026-11-03
+> **Estado: plantilla histórica retirada. No publicar ni copiar este documento.**
+>
+> La página pública de referencia es `app/legal/page.tsx`. Cualquier modificación debe revisarse allí y sincronizarse con el inventario real de proveedores, tratamientos, transferencias y plazos.
 
-## 1. Identidad y Contacto
-**NeoTechZGZ**  
-Propietario: Jasondevtech276  
-Correo de protección de datos: data-protection@neotechzgz.vercel.app  
-Domicilio: Zaragoza, España
+## Motivo de retirada
 
-## 2. Tratamiento de Datos Personales
-Recopilamos y tratamos los siguientes datos personales:
+La versión anterior contenía afirmaciones que no estaban verificadas o que ya no reflejaban la arquitectura:
+- afirmaba que no había transferencias internacionales;
+- identificaba una dirección de privacidad no verificada;
+- asignaba plazos uniformes de conservación sin análisis por categoría;
+- mezclaba referencias al RGPD y a la LGPD;
+- duplicaba apartados y describía proveedores que no corresponden al flujo actual.
 
-### 2.1 Datos proporcionados directamente por el usuario
-- Nombre y apellidos (formulario de contacto)
-- Dirección de email (registro, login, suscripciones)
-- Número de teléfono (solicitud de soporte presencial)
-- Empresa/Autónomo datos (formulario de cotización)
+## Reglas para futuras revisiones
 
-### 2.2 Datos generados automáticamente
-- Dirección IP de conexión
-- Datos de navegación (páginas visitadas, tiempo de permanencia)
-- Tipo de dispositivo y navegador
-- Historial de interacciones con el sitio web
+1. No afirmar residencia exclusiva en la UE por el mero hecho de que una región se denomine europea. El proyecto canónico de Supabase está en Londres (Reino Unido); el bucket de backup R2 tiene jurisdicción `eu`.
+2. Identificar a cada proveedor, su rol, entidad contractual, subencargados, región, DPA y mecanismo de transferencia antes de publicar afirmaciones.
+3. Separar bases jurídicas por finalidad. El consentimiento no es la base general para ejecutar un contrato ni para cumplir obligaciones legales.
+4. No fijar un plazo único para todos los datos. Documentar la finalidad, evento inicial, plazo, excepción legal y método de supresión por categoría.
+5. No anunciar borrado automático: la ruta de purga se retira y las solicitudes quedan pendientes de revisión manual.
+6. No afirmar que una suscripción se ha cancelado o que una cuenta se ha suprimido hasta verificar la operación.
+7. No almacenar credenciales, tokens ni datos de pago completos en el texto de la política.
 
-## 3. Finalidades del Tratamiento
-Sus datos se utilizan para:
-- **Gestión de servicios tecnológicos**: prestación de soporte informático presencial y remoto
-- **Gestión de clientes**: creación de perfiles de cliente, emisión de cotizaciones y facturación
-- **Desarrollo web**: creación y mantenimiento de proyectos web personales/empresariales
-- **Comunicación**: envío de comunicaciones informativas, newsletters (solo con consentimiento)
-- **Seguridad**: prevención y detección de fraudes o abusos del sistema
+## Fuentes normativas de referencia
 
-## 4. Base Legal del Tratamiento
-- **Ejecución de contrato**: prestación de servicios tecnológicos solicitados
-- **Consentimiento del interesado**: para envío de comunicaciones comerciales y marketing
-- **Legítimo interés**: mejora del servicio y prevención de abusos
-- **Obligación legal**: cumplimiento de normativas fiscales y contables
+- RGPD, Reglamento (UE) 2016/679: artículos 5, 6, 12, 17, 28, 30 y capítulo V.
+- Código de Comercio: artículo 30, cuando resulte aplicable.
+- Ley 58/2003, General Tributaria: artículos 66 y siguientes, atendiendo a interrupciones y supuestos especiales.
+- LSSI-CE y guía vigente de cookies de la AEPD.
 
-## 5. Derechos del Interesado
-El usuario puede ejercer los siguientes derechos:
-- **Acceso**: solicitar confirmación sobre si tratamos sus datos personales
-- **Rectificación**: solicitar la corrección de datos inexactos
-- **Supresión**: solicitar la eliminación de sus datos cuando ya no sean necesarios
-- **Limitación**: solicitar la limitación del tratamiento de sus datos
-- **Oposición**: oponerse al tratamiento de sus datos para fines de marketing
-- **Portabilidad**: recibir sus datos en un formato estructurado y commonly used
-
-## 6. Conservación de Datos
-- Datos de cliente: 6 años (obligación fiscal)
-- Datos de contacto: mientras dure la relación contractual
-- Datos de navegación: 13 meses (cookies/analítica)
-
-## 7. Transferencias Internacionales
-No se prevén transferencias internacionales de datos. Los servidores están ubicados en la UE (Supabase).
-
-## 8. Medidas de Seguridad
-Se aplican las siguientes medidas de seguridad según el RGPD y LGPD:
-- Encriptación de datos en tránsito (HTTPS/TLS 1.3)
-- Encriptación de datos en reposo (Base de datos Supabase)
-- Políticas RLS (Row Level Security) en base de datos
-- Autenticación JWT con tokens de acceso y refresco
-- Rate limiting para prevenir ataques automatizados
-- Headers de seguridad completos (ver reporte security-implementation-report.md)
-- Auditorías de seguridad periódicas
-
-## 7. Cookies y Tecnologías Similares
-Utilizamos los siguientes tipos de cookies:
-- **Esenciales**: necesarias para el funcionamiento del sitio
-- **Analíticas**: para comprender cómo interactúan los usuarios con el sitio
-- **Publicitarias**: (no usadas actualmente)
-- **Preferencias**: para recordar configuraciones del usuario
-
-El banner de cookies bloquea la colocación de cookies no esenciales hasta que el usuario presta su consentimiento.
-
-## 8. Menores de Edad
-Nuestros servicios no están dirigidos a menores de 14 años. No recogemos deliberadamente datos personales de menores de esta edad.
-
-## 9. Menores de Edad
-Ejercicio de derechos: los usuarios pueden ejercer sus derechos enviando un correo a data-protection@neotechzgz.vercel.app o mediante el formulario de contacto en la web. La respuesta se proporcionará en un plazo máximo de 30 días.
-
-## 10. Menores de Edad
-Menores de edad: los padres o tutores legales pueden solicitar la cancelación de los datos de sus hijos menores de 14 años.
-
----
-**NeoTechZGZ - Plataforma tecnológica profesional**  
-© 2026 NeoTechZGZ. Todos los derechos reservados.
+La versión final requiere revisión jurídica y fiscal del titular antes de activar la contratación.
