@@ -12,7 +12,7 @@ async function cancelAccountSubscriptions(
   const customerIds = new Set(payments.map((row) => row.stripe_customer_id).filter((id): id is string => Boolean(id)))
 
   // Incluye suscripciones antiguas asociadas al mismo customer aunque falte su fila de pago.
-  for (const customerId of customerIds) {
+  for (const customerId of Array.from(customerIds)) {
     let startingAfter: string | undefined
     while (true) {
       const page = await stripe.subscriptions.list({
@@ -27,7 +27,7 @@ async function cancelAccountSubscriptions(
     }
   }
 
-  for (const subscriptionId of subscriptionIds) {
+  for (const subscriptionId of Array.from(subscriptionIds)) {
     const subscription = await stripe.subscriptions.retrieve(subscriptionId)
     if (subscription.status !== 'canceled' && subscription.status !== 'incomplete_expired') {
       await stripe.subscriptions.cancel(subscriptionId)
