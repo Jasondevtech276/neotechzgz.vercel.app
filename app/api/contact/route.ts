@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     if (name.length < 2 || name.length > 120 || !/^([^\s@]+)@([^\s@]+)\.([^\s@]+)$/.test(email) || message.length < 5 || message.length > 5000) {
       return NextResponse.json({ error: 'Datos de contacto no válidos' }, { status: 400 })
     }
-    await sendEmail({ to_email: 'larbimhed260796@gmail.com', to_name: 'NeoTech ZGZ', reply_to: email, sender_name: name, message, subject: 'Nuevo contacto NeoTech ZGZ' })
+    await sendEmail({ to_email: 'larbimhed260796@gmail.com', to_name: 'NeoTech ZGZ', reply_to: email, sender_name: name, message, subject: 'Nuevo contacto NeoTech ZGZ' }, 'contact')
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('[v0] contact route failed', error)
