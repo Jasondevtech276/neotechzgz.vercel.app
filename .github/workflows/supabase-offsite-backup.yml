@@ -64,8 +64,8 @@ jobs:
             echo "::error::S3_ENDPOINT must use the EU-jurisdiction R2 endpoint."
             exit 1
           }
-          [[ "$S3_BUCKET" == "neotechzgz-db-backups-eu" ]] || {
-            echo "::error::S3_BUCKET must be the dedicated EU bucket neotechzgz-db-backups-eu."
+          [[ "$S3_BUCKET" == "neotechzgz-backups-eu" ]] || {
+            echo "::error::S3_BUCKET must be the dedicated EU bucket neotechzgz-backups-eu."
             exit 1
           }
           [[ "$S3_REGION" == "auto" ]] || {
