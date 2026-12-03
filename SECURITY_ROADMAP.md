@@ -84,3 +84,20 @@ PR #29: https://github.com/Jasondevtech276/neotechzgz.vercel.app/pull/29
 ## Criterio de cierre
 
 Una incidencia solo pasa a «corregida» cuando existe evidencia reproducible (CI verde, configuración confirmada, prueba funcional o revisión del proveedor). No se promete invulnerabilidad ni se declara una publicación exitosa hasta comprobar el dominio de producción y su commit activo.
+
+
+## Estado actualizado — 3 de diciembre de 2026
+
+Este bloque complementa el historial anterior; los estados antiguos no deben interpretarse como estado actual.
+
+- El proyecto Vercel tiene 48 variables de entorno. La consulta de metadatos actual devuelve `securityIssues=[]` para todas; las variables sensibles aparecen como secret y sus valores no se han leído. El hallazgo histórico de `readable-secret` del informe de octubre ya no coincide con los metadatos actuales.
+- El proyecto Supabase canónico es `qkzmpxyefuqdhyxwfjcw` en `eu-west-2` (Londres). RLS y grants se inspeccionaron en vivo; no se añadieron políticas genéricas.
+- Hay 3 perfiles y ningún perfil con `is_admin=true`. La cuenta administrativa debe asignarse manualmente a una identidad confirmada.
+- La ruta de purga `/api/cron/purge-accounts` seguía accesible aunque `vercel.json` no tuviera cron. La rama `security/remediation-2026-12-03` elimina la ruta, modifica la API de cuenta para revisión manual y actualiza UI/pruebas. Aún no está desplegada.
+- R2 `neotechzgz-backups-eu` existe con jurisdicción `eu`, ubicación `EEUR`, pero tiene cero objetos. Dropbox Restic existe; no hay evidencia de restauración integral reciente.
+- EmailJS requiere dos plantillas para ajustarse al plan gratuito. La rama separa contacto y notificaciones; falta crear las plantillas en el panel y configurar sus IDs.
+- Stripe mantiene tres endpoints Live activos; dos apuntan al handler Vercel y uno a un proyecto Supabase legado. No se desactivaron sin historial de entregas y verificación del secreto correspondiente.
+- Cloudflare no devuelve zonas DNS en la cuenta conectada. El dominio asociado al proyecto Vercel es únicamente `neotechzgz.vercel.app`.
+- El monitor de GitHub Actions de la rama comprueba liveness, DNS y TLS. No monitoriza dependencias internas ni sustituye observabilidad del proveedor.
+
+**Ramas/PR pendientes:** PR #99 (backup R2), PR #104 (Gitleaks histórico), PR #103 (revisión adicional) y PR nueva de remediación. No fusionar hasta CI y Preview verdes.

@@ -1,11 +1,17 @@
-import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { access, readFile } from 'node:fs/promises'
+import test from 'node:test'
 
-test('account-retention cron uses only the rotated production secret', () => {
-  const route = readFileSync(new URL('../app/api/cron/purge-accounts/route.ts', import.meta.url), 'utf8')
-  assert.match(route, /process\.env\.CRON_SECRET\b/)
-  assert.doesNotMatch(route, /CRON_SECRET_NEXT/)
-  assert.match(route, /status: 401/)
-  assert.match(route, /status: 503/)
+test('no existe la ruta de purga ni una dependencia de CRON_SECRET', async () => {
+  await assert.rejects(
+    access(new URL('../app/api/cron/purge-accounts/route.ts', import.meta.url)),
+  )
+  const accountRoute = await readFile(new URL('../app/api/account/route.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(accountRoute, /CRON_SECRET/)
+  assert.doesNotMatch(accountRoute, /retentionDays/)
+})
+
+test('Vercel no programa tareas de borrado', async () => {
+  const config = await readFile(new URL('../vercel.json', import.meta.url), 'utf8')
+  assert.doesNotMatch(config, /"crons"\s*:/)
 })
