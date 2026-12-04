@@ -24,13 +24,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      PGHOST: ${{ vars.SUPABASE_DB_HOST }}
-      PGPORT: "5432"
-      PGUSER: ${{ vars.SUPABASE_DB_USER }}
-      PGDATABASE: postgres
-      PGPASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
-      PGSSLMODE: require
-      PGCONNECT_TIMEOUT: "10"
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
       S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
       S3_REGION: ${{ vars.S3_REGION }}
       S3_BUCKET: ${{ vars.S3_BUCKET }}
@@ -45,21 +39,35 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for name in PGHOST PGUSER PGPASSWORD S3_ENDPOINT S3_REGION S3_BUCKET RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+          for name in SUPABASE_DB_URL S3_ENDPOINT S3_REGION S3_BUCKET RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Required backup configuration is missing: $name"
               exit 1
             fi
           done
 
-          [[ "$PGHOST" == *.pooler.supabase.com ]] || {
-            echo "::error::PGHOST must be the Supabase Session Pooler hostname."
-            exit 1
-          }
-          [[ "$PGUSER" == *"qkzmpxyefuqdhyxwfjcw"* ]] || {
-            echo "::error::PGUSER must identify the canonical NeoTech ZGZ project."
-            exit 1
-          }
+          # Validate URL structure and canonical project identity without printing credentials.
+          python3 - <<'PY'
+          import os
+          from urllib.parse import parse_qs, unquote, urlparse
+
+          raw = os.environ["SUPABASE_DB_URL"]
+          parsed = urlparse(raw)
+          username = unquote(parsed.username or "")
+          query = parse_qs(parsed.query)
+
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("SUPABASE_DB_URL must use postgres:// or postgresql://")
+          if not parsed.hostname or not parsed.hostname.endswith(".pooler.supabase.com"):
+              raise SystemExit("SUPABASE_DB_URL must use the canonical project's Supabase Session Pooler")
+          if "qkzmpxyefuqdhyxwfjcw" not in username:
+              raise SystemExit("SUPABASE_DB_URL user must identify canonical project qkzmpxyefuqdhyxwfjcw")
+          if query.get("sslmode", [""])[0] != "require":
+              raise SystemExit("SUPABASE_DB_URL must require sslmode=require")
+          if not parsed.password:
+              raise SystemExit("SUPABASE_DB_URL must contain an encoded database password")
+          print("Database URL structure validated; credentials were not printed.")
+          PY
           [[ "$S3_ENDPOINT" =~ ^https://[a-z0-9-]+\.eu\.r2\.cloudflarestorage\.com$ ]] || {
             echo "::error::S3_ENDPOINT must use the EU-jurisdiction R2 endpoint."
             exit 1
@@ -82,13 +90,16 @@ jobs:
           restic version
           aws --version
 
-      - name: Verify source PostgreSQL major version
+      - name: Install the official Supabase CLI on the v2 maintenance line
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: v2.stable
+
+      - name: Verify canonical source PostgreSQL major version
         shell: bash
         run: |
           set -euo pipefail
-          server_version="$(docker run --rm \
-            --env PGHOST --env PGPORT --env PGUSER --env PGPASSWORD --env PGDATABASE --env PGSSLMODE --env PGCONNECT_TIMEOUT \
-            postgres:17-bookworm psql -XAtqc 'SHOW server_version_num')"
+          server_version="$(docker run --rm --env SUPABASE_DB_URL postgres:17-bookworm bash -lc 'psql "$SUPABASE_DB_URL" -XAtqc "SHOW server_version_num"')"
           major="$((server_version / 10000))"
           echo "Source PostgreSQL major: $major"
           [[ "$major" -eq 17 ]] || {
@@ -96,23 +107,68 @@ jobs:
             exit 1
           }
 
-      - name: Create PostgreSQL 17 custom-format dump
+      - name: Create Supabase-aware logical dumps (roles, schema, data)
         shell: bash
         run: |
           set -euo pipefail
           umask 077
           mkdir -p "$RUNNER_TEMP/db-backup"
-          docker run --rm \
-            --env PGHOST --env PGPORT --env PGUSER --env PGPASSWORD --env PGDATABASE --env PGSSLMODE --env PGCONNECT_TIMEOUT --env GITHUB_RUN_ID \
-            --volume "$RUNNER_TEMP/db-backup:/backup" \
-            postgres:17-bookworm bash -lc '
-              umask 077
-              pg_dump --format=custom --no-owner --no-acl --verbose \
-                --file="/backup/neotechzgz-${GITHUB_RUN_ID}.dump"
-              chmod 600 "/backup/neotechzgz-${GITHUB_RUN_ID}.dump"
-            '
-          test -s "$RUNNER_TEMP/db-backup/neotechzgz-$GITHUB_RUN_ID.dump"
-          chmod 600 "$RUNNER_TEMP/db-backup/neotechzgz-$GITHUB_RUN_ID.dump"
+
+          # Supabase CLI excludes managed internal schemas and reserved platform roles.
+          # The CLI runs pg_dump inside its supported Supabase Postgres container.
+          supabase db dump --db-url "$SUPABASE_DB_URL" \
+            --file "$RUNNER_TEMP/db-backup/roles.sql" --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" \
+            --file "$RUNNER_TEMP/db-backup/schema.sql"
+          supabase db dump --db-url "$SUPABASE_DB_URL" \
+            --file "$RUNNER_TEMP/db-backup/data.sql" --data-only --use-copy
+
+          test -f "$RUNNER_TEMP/db-backup/roles.sql"
+          test -s "$RUNNER_TEMP/db-backup/schema.sql"
+          test -s "$RUNNER_TEMP/db-backup/data.sql"
+          chmod 600 "$RUNNER_TEMP/db-backup/"*.sql
+
+          source_size="$(docker run --rm --env SUPABASE_DB_URL postgres:17-bookworm bash -lc 'psql "$SUPABASE_DB_URL" -XAtqc "SELECT pg_database_size(current_database())"')"
+          [[ "$source_size" =~ ^[0-9]+$ && "$source_size" -gt 0 ]] || {
+            echo "::error::Unable to obtain canonical PostgreSQL source size."
+            exit 1
+          }
+
+          python3 - "$RUNNER_TEMP/db-backup" "$source_size" "$GITHUB_RUN_ID" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          folder = Path(sys.argv[1])
+          source_size = int(sys.argv[2])
+          run_id = sys.argv[3]
+          manifest = {
+              "project_ref": "qkzmpxyefuqdhyxwfjcw",
+              "database_engine": "PostgreSQL",
+              "source_major_version": 17,
+              "source_database_bytes": source_size,
+              "backup_method": "supabase-cli-logical-dump",
+              "generated_at": datetime.now(timezone.utc).isoformat(),
+              "github_run_id": run_id,
+              "files": {},
+              "scope_note": "Supabase CLI excludes platform-managed schemas (including auth/storage and extension schemas); this artifact is not a full service-control-plane backup."
+          }
+          for name in ("roles.sql", "schema.sql", "data.sql"):
+              path = folder / name
+              if not path.is_file():
+                  raise SystemExit(f"Required dump file missing: {name}")
+              payload = path.read_bytes()
+              manifest["files"][name] = {
+                  "bytes": len(payload),
+                  "sha256": hashlib.sha256(payload).hexdigest(),
+              }
+          output = folder / "manifest.json"
+          output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          output.chmod(0o600)
+          print("Supabase logical dump files and checksums recorded; no database content or credentials printed.")
+          PY
 
       - name: Initialize encrypted Restic repository only when the EU bucket is empty
         shell: bash
@@ -157,88 +213,113 @@ jobs:
           restic snapshots --latest 1 --tag project-qkzmpxyefuqdhyxwfjcw
           restic check --read-data-subset=5%
 
-      - name: Restore encrypted snapshot into ephemeral PostgreSQL 17 and validate it
+      - name: Restore the encrypted snapshot into an isolated Supabase local stack
         shell: bash
         run: |
           set -euo pipefail
           umask 077
 
           restore_root="$RUNNER_TEMP/restic-restore-$GITHUB_RUN_ID"
-          restore_container="neotechzgz-restore-$GITHUB_RUN_ID"
-          dump_name="neotechzgz-$GITHUB_RUN_ID.dump"
-          restore_password="$(openssl rand -hex 32)"
-
+          restore_project="$RUNNER_TEMP/supabase-restore-$GITHUB_RUN_ID"
           cleanup_restore() {
-            docker rm --force "$restore_container" >/dev/null 2>&1 || true
-            rm -rf "$restore_root"
+            if [[ -d "$restore_project" ]]; then
+              (cd "$restore_project" && supabase stop --no-backup >/dev/null 2>&1) || true
+            fi
+            rm -rf "$restore_root" "$restore_project"
           }
           trap cleanup_restore EXIT
 
-          mkdir -p "$restore_root"
+          mkdir -p "$restore_root" "$restore_project"
           restic restore latest \
             --tag project-qkzmpxyefuqdhyxwfjcw \
             --target "$restore_root"
 
-          restored_dump="$(find "$restore_root" -type f -name "$dump_name" -print -quit)"
-          [[ -n "$restored_dump" && -s "$restored_dump" ]] || {
-            echo "::error::Restic restore did not produce the expected PostgreSQL dump."
-            exit 1
-          }
-
-          source_sha="$(sha256sum "$RUNNER_TEMP/db-backup/$dump_name" | cut -d ' ' -f 1)"
-          restored_sha="$(sha256sum "$restored_dump" | cut -d ' ' -f 1)"
-          [[ "$source_sha" == "$restored_sha" ]] || {
-            echo "::error::Restored encrypted snapshot checksum does not match the source dump."
-            exit 1
-          }
-          echo "Encrypted snapshot restored; SHA-256 matches the source dump."
-
-          docker run --detach --name "$restore_container" \
-            --publish 127.0.0.1:55432:5432 \
-            --env POSTGRES_PASSWORD="$restore_password" \
-            postgres:17-bookworm >/dev/null
-
-          ready=0
-          for attempt in $(seq 1 30); do
-            if docker exec "$restore_container" pg_isready --username postgres --quiet; then
-              ready=1
-              break
-            fi
-            sleep 2
+          for name in roles.sql schema.sql data.sql manifest.json; do
+            restored="$(find "$restore_root" -type f -name "$name" -print -quit)"
+            [[ -n "$restored" && -s "$restored" || ( "$name" == "roles.sql" && -n "$restored" ) ]] || {
+              echo "::error::Restic restore is missing required file: $name"
+              exit 1
+            }
+            source_file="$RUNNER_TEMP/db-backup/$name"
+            source_sha="$(sha256sum "$source_file" | cut -d ' ' -f 1)"
+            restored_sha="$(sha256sum "$restored" | cut -d ' ' -f 1)"
+            [[ "$source_sha" == "$restored_sha" ]] || {
+              echo "::error::Restic restore checksum mismatch for $name"
+              exit 1
+            }
+            cp "$restored" "$restore_project/$name"
+            chmod 600 "$restore_project/$name"
           done
-          [[ "$ready" -eq 1 ]] || {
-            echo "::error::Ephemeral PostgreSQL 17 did not become ready."
+          echo "Encrypted Restic snapshot decrypted and all dump checksums verified."
+
+          cd "$restore_project"
+          supabase init >/dev/null
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("supabase/config.toml")
+          text = path.read_text(encoding="utf-8")
+          section = re.search(r"(?ms)^\[db\]\s*.*?(?=^\[|\Z)", text)
+          if not section:
+              raise SystemExit("Generated Supabase config has no [db] section")
+          block = section.group(0)
+          if re.search(r"(?m)^major_version\s*=", block):
+              block = re.sub(r"(?m)^major_version\s*=.*$", "major_version = 17", block, count=1)
+          else:
+              block = block.rstrip() + "\nmajor_version = 17\n"
+          text = text[:section.start()] + block + text[section.end():]
+          path.write_text(text, encoding="utf-8")
+          PY
+
+          supabase start > "$RUNNER_TEMP/supabase-start-$GITHUB_RUN_ID.log" 2>&1 || {
+            echo "::error::Isolated Supabase local stack failed to start."
+            grep -Ei 'error|failed|fatal' "$RUNNER_TEMP/supabase-start-$GITHUB_RUN_ID.log" | tail -30 || true
             exit 1
           }
 
-          docker exec "$restore_container" createdb --username postgres neotechzgz_restore
+          # The CLI initializes an isolated Supabase-compatible PostgreSQL 17 target.
+          # The restore targets only localhost and never references the production URL.
+          docker run --rm --network host \
+            --volume "$restore_project:/restore:ro" \
+            postgres:17-bookworm bash -lc '
+              set -euo pipefail
+              psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+                -X --single-transaction --set ON_ERROR_STOP=1 \
+                --file /restore/roles.sql \
+                --file /restore/schema.sql \
+                --command "SET session_replication_role = replica" \
+                --file /restore/data.sql
+            '
 
-          docker run --rm \
-            --network "container:$restore_container" \
-            --volume "$restored_dump:/restore.dump:ro" \
-            --env PGPASSWORD="$restore_password" \
-            postgres:17-bookworm \
-            pg_restore --host 127.0.0.1 --username postgres \
-              --dbname neotechzgz_restore --no-owner --no-acl \
-              --exit-on-error --single-transaction /restore.dump
+          verification="$(docker run --rm --network host \
+            postgres:17-bookworm psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+              -XAtF '|' -c "SELECT
+                (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'),
+                (SELECT count(*) FROM pg_policies WHERE schemaname='public'),
+                (SELECT count(*) FROM public.profiles),
+                pg_database_size(current_database())")"
 
-          table_count="$(docker exec --env PGPASSWORD="$restore_password" "$restore_container" \
-            psql --username postgres --dbname neotechzgz_restore -XAtqc \
-            "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
+          IFS='|' read -r table_count policy_count profile_count restored_size <<< "$verification"
           [[ "$table_count" =~ ^[0-9]+$ && "$table_count" -gt 0 ]] || {
-            echo "::error::Restored database has no public base tables."
+            echo "::error::Restored Supabase database has no public base tables."
+            exit 1
+          }
+          [[ "$policy_count" =~ ^[0-9]+$ && "$policy_count" -gt 0 ]] || {
+            echo "::error::Restored Supabase database has no public RLS policies."
+            exit 1
+          }
+          [[ "$profile_count" =~ ^[0-9]+$ ]] || {
+            echo "::error::Could not verify the restored profiles table."
+            exit 1
+          }
+          [[ "$restored_size" =~ ^[0-9]+$ && "$restored_size" -gt 0 ]] || {
+            echo "::error::Restored Supabase database size is invalid."
             exit 1
           }
 
-          restored_size="$(docker exec --env PGPASSWORD="$restore_password" "$restore_container" \
-            psql --username postgres --dbname neotechzgz_restore -XAtqc \
-            "SELECT pg_database_size('neotechzgz_restore')")"
-          [[ "$restored_size" =~ ^[0-9]+$ && "$restored_size" -gt 0 ]] || {
-            echo "::error::Restored database size is invalid."
-            exit 1
-          }
-          echo "Restore drill passed: PostgreSQL 17, public_tables=$table_count, restored_bytes=$restored_size."
-          echo "The temporary PostgreSQL container and restored plaintext are removed at the end of this step."
+          echo "Supabase restore drill passed: PostgreSQL 17, public_tables=$table_count, public_policies=$policy_count, profiles=$profile_count, restored_bytes=$restored_size."
+          echo "The isolated Supabase containers and decrypted SQL files are removed by cleanup."
 
       - name: Apply retention policy
         shell: bash
