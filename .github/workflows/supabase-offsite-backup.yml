@@ -117,11 +117,11 @@ jobs:
           # Supabase CLI excludes managed internal schemas and reserved platform roles.
           # The CLI runs pg_dump inside its supported Supabase Postgres container.
           supabase db dump --db-url "$SUPABASE_DB_URL" \
-            --file "$RUNNER_TEMP/db-backup/roles.sql" --role-only
+            -f "$RUNNER_TEMP/db-backup/roles.sql" --role-only
           supabase db dump --db-url "$SUPABASE_DB_URL" \
-            --file "$RUNNER_TEMP/db-backup/schema.sql"
+            -f "$RUNNER_TEMP/db-backup/schema.sql"
           supabase db dump --db-url "$SUPABASE_DB_URL" \
-            --file "$RUNNER_TEMP/db-backup/data.sql" --data-only --use-copy
+            -f "$RUNNER_TEMP/db-backup/data.sql" --data-only --use-copy
 
           test -f "$RUNNER_TEMP/db-backup/roles.sql"
           test -s "$RUNNER_TEMP/db-backup/schema.sql"
