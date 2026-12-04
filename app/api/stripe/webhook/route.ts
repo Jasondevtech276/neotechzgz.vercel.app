@@ -209,9 +209,16 @@ export async function POST(request: Request) {
           }, { onConflict: 'stripe_session_id' }).select('id')
         requirePersistedRows(result)
       }
-    } else if ([\n      'customer.subscription.created',\n      'customer.subscription.updated',\n      'customer.subscription.deleted',\n      'customer.subscription.paused',\n      'customer.subscription.resumed',\n    ].includes(event.type)) {
+    } else if ([
+      'customer.subscription.created',
+      'customer.subscription.updated',
+      'customer.subscription.deleted',
+      'customer.subscription.paused',
+      'customer.subscription.resumed',
+    ].includes(event.type)) {
       const subscription = event.data.object as Stripe.Subscription
-      if (subscription.livemode !== event.livemode) throw new Error('Subscription mode mismatch')\n      const result = await admin.from('payments')
+      if (subscription.livemode !== event.livemode) throw new Error('Subscription mode mismatch')
+      const result = await admin.from('payments')
         .update({
           subscription_status: subscription.status,
           current_period_end: subscription.items.data[0]?.current_period_end ? new Date(subscription.items.data[0].current_period_end * 1000).toISOString() : null,
