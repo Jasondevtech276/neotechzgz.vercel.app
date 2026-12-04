@@ -1,0 +1,85 @@
+name: Gitleaks Full-History Secret Scan
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gitleaks-history-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Scan all fetched Git refs and history
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout complete repository history
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Verify Gitleaks detects a synthetic GitHub token
+        env:
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
+        shell: bash
+        run: |
+          set -uo pipefail
+          set +e
+          python3 - <<'PY' | docker run --rm -i "${GITLEAKS_IMAGE}" stdin --redact=100 --exit-code 1
+          import secrets
+          import string
+          alphabet = string.ascii_letters + string.digits
+          print("token=ghp_" + "".join(secrets.choice(alphabet) for _ in range(36)))
+          PY
+          smoke_status=${PIPESTATUS[1]}
+          set -e
+          if [[ "${smoke_status}" -ne 1 ]]; then
+            echo "ERROR: Gitleaks no detectó el token sintético; se bloquea el escaneo."
+            exit 2
+          fi
+          echo "Gitleaks smoke test: PASS"
+
+      - name: Scan every fetched ref with pinned Gitleaks
+        env:
+          GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.24.3@sha256:e1b35e12a8c6fa8901f060459cfb6b2fc4c484d3afbe3b029733a3bbfab07055
+        shell: bash
+        run: |
+          set -uo pipefail
+          report_dir="${RUNNER_TEMP}/gitleaks-report"
+          mkdir -p "${report_dir}"
+          chmod 700 "${report_dir}"
+
+          set +e
+          docker run --rm \
+            --volume "${GITHUB_WORKSPACE}:/repo" \
+            --volume "${report_dir}:/reports" \
+            --workdir /repo \
+            --env GIT_CONFIG_COUNT=1 \
+            --env GIT_CONFIG_KEY_0=safe.directory \
+            --env GIT_CONFIG_VALUE_0=/repo \
+            "${GITLEAKS_IMAGE}" \
+            git --redact=100 --report-format json --report-path=/reports/report.json \
+            --exit-code 1 --log-opts="--all" .
+          scan_status=$?
+          set -e
+
+          if [[ -s "${report_dir}/report.json" ]]; then
+            echo "Hallazgos (solo metadatos; secretos omitidos):"
+            jq -r '.[] | [.RuleID, .File, (.StartLine | tostring), .Commit, .Fingerprint] | @tsv' \
+              "${report_dir}/report.json"
+          else
+            echo "Gitleaks no generó informe; estado de ejecución: ${scan_status}"
+          fi
+
+          exit "${scan_status}"
