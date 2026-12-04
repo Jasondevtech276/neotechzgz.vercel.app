@@ -1,23 +1,29 @@
-# Monitorización básica — NeoTech ZGZ
+# Monitorización y alertas — NeoTech ZGZ
 
 **Implementación:** `.github/workflows/monitor-neotech.yml`  
-**Frecuencia:** cada 15 minutos y manual.  
-**Coste:** GitHub Actions; sin proveedor adicional.  
-**Alcance:** disponibilidad HTTP, DNS y TLS del dominio público.
+**Frecuencia:** cada 15 minutos, además de `push` al actualizar el workflow y ejecución manual.  
+**Coste adicional:** sin proveedor de monitorización externo.  
+**Canal de alertas:** GitHub Issues del repositorio.  
+**Destinatario:** `Jasondevtech276` (asignatario del issue).  
+**Credencial:** `GITHUB_TOKEN` de corta duración creado por GitHub Actions, limitado a `issues: write`; no se almacena PAT ni secreto externo.
 
-## Qué comprueba
+## Comprobaciones
 
-- `https://neotechzgz.vercel.app/api/health` devuelve JSON válido con `ok=true`.
-- DNS resuelve el host.
-- El certificado TLS no está dentro de los 21 días previos a caducidad.
+- `https://neotechzgz.vercel.app/api/health` devuelve JSON válido con `ok=true` y `service=neotechzgz`.
+- Las cabeceras HSTS, `X-Content-Type-Options: nosniff` y `X-Frame-Options: DENY` están presentes.
+- DNS resuelve el host público.
+- El certificado TLS tiene más de 21 días antes de caducar.
 
-## Alertas
+## Comportamiento de alertas
 
-El workflow falla cuando una comprobación falla. GitHub puede notificar el fallo según las preferencias de notificación del titular y del repositorio. Activar notificaciones de fallos de Actions en GitHub.
+- Un fallo abre o actualiza un único issue `[NeoTechZGZ] Monitor de disponibilidad` y lo asigna a `Jasondevtech276`.
+- Una ejecución posterior correcta cierra el issue incidente.
+- La ejecución manual admite `test_alert=true`, que crea un issue `[NeoTechZGZ] Prueba del canal de alertas` asignado al mismo destinatario. Debe ejecutarse una vez manualmente y cerrarse después de comprobar la notificación.
+- El workflow no utiliza webhooks externos, correo ni tokens persistentes.
 
-## Límites
+## Límites y operación
 
-- El endpoint actual es de liveness; no verifica Postgres, Auth, Stripe, EmailJS ni Upstash.
-- No sustituye a Vercel Observability, alertas de Stripe ni métricas de proveedores.
-- No hay un canal de alerta externo configurado. No añadir webhooks, correos o servicios de pago sin definir destinatario, consentimiento y credenciales.
-- Las ejecuciones programadas de GitHub pueden retrasarse; no constituyen un SLA.
+- El workflow cubre liveness, DNS, TLS y cabeceras; no demuestra la salud interna de PostgreSQL, Stripe, EmailJS o Upstash.
+- Las notificaciones se entregan a través de GitHub. La recepción por email o móvil depende de las preferencias de notificación configuradas en la cuenta destinataria.
+- GitHub programa los cron en UTC y puede retrasar ejecuciones; no ofrece un SLA de exactitud de 15 minutos.
+- Los permisos de escritura se limitan al job `notify`; el job de comprobaciones conserva `contents: read`.
