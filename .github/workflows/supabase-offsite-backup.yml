@@ -1,0 +1,333 @@
+name: Supabase EU R2 encrypted off-site backup
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/supabase-offsite-backup.yml"
+  workflow_dispatch:
+    inputs:
+      confirm_backup:
+        description: "Type BACKUP_TO_EU_R2 only after provisioning the EU-jurisdiction R2 bucket and Actions secrets"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-eu-r2-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_backup == 'BACKUP_TO_EU_R2' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      S3_ENDPOINT: ${{ vars.S3_ENDPOINT }}
+      S3_REGION: ${{ vars.S3_REGION }}
+      S3_BUCKET: ${{ vars.S3_BUCKET }}
+      RESTIC_REPOSITORY: s3:${{ vars.S3_ENDPOINT }}/${{ vars.S3_BUCKET }}
+      RESTIC_PASSWORD: ${{ secrets.RESTIC_PASSWORD }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: ${{ vars.S3_REGION }}
+
+    steps:
+      - name: Validate protected configuration and EU jurisdiction endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in SUPABASE_DB_URL S3_ENDPOINT S3_REGION S3_BUCKET RESTIC_REPOSITORY RESTIC_PASSWORD AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required backup configuration is missing: $name"
+              exit 1
+            fi
+          done
+
+          # Validate URL structure and canonical project identity without printing credentials.
+          python3 - <<'PY'
+          import os
+          from urllib.parse import parse_qs, unquote, urlparse
+
+          raw = os.environ["SUPABASE_DB_URL"]
+          parsed = urlparse(raw)
+          username = unquote(parsed.username or "")
+          query = parse_qs(parsed.query)
+
+          if parsed.scheme not in ("postgres", "postgresql"):
+              raise SystemExit("SUPABASE_DB_URL must use postgres:// or postgresql://")
+          if not parsed.hostname or not parsed.hostname.endswith(".pooler.supabase.com"):
+              raise SystemExit("SUPABASE_DB_URL must use the canonical project's Supabase Session Pooler")
+          if "qkzmpxyefuqdhyxwfjcw" not in username:
+              raise SystemExit("SUPABASE_DB_URL user must identify canonical project qkzmpxyefuqdhyxwfjcw")
+          if query.get("sslmode", [""])[0] != "require":
+              raise SystemExit("SUPABASE_DB_URL must require sslmode=require")
+          if not parsed.password:
+              raise SystemExit("SUPABASE_DB_URL must contain an encoded database password")
+          print("Database URL structure validated; credentials were not printed.")
+          PY
+          [[ "$S3_ENDPOINT" =~ ^https://[a-z0-9-]+\.eu\.r2\.cloudflarestorage\.com$ ]] || {
+            echo "::error::S3_ENDPOINT must use the EU-jurisdiction R2 endpoint."
+            exit 1
+          }
+          [[ "$S3_BUCKET" == "neotechzgz-backups-eu" ]] || {
+            echo "::error::S3_BUCKET must be the dedicated EU bucket neotechzgz-backups-eu."
+            exit 1
+          }
+          [[ "$S3_REGION" == "auto" ]] || {
+            echo "::error::S3_REGION must be auto for Cloudflare R2."
+            exit 1
+          }
+
+      - name: Install Restic and AWS CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends restic awscli
+          restic version
+          aws --version
+
+      - name: Install the official Supabase CLI on the v2 maintenance line
+        uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13
+        with:
+          version: v2.stable
+
+      - name: Verify canonical source PostgreSQL major version
+        shell: bash
+        run: |
+          set -euo pipefail
+          server_version="$(docker run --rm --env SUPABASE_DB_URL postgres:17-bookworm bash -lc 'psql "$SUPABASE_DB_URL" -XAtqc "SHOW server_version_num"')"
+          major="$((server_version / 10000))"
+          echo "Source PostgreSQL major: $major"
+          [[ "$major" -eq 17 ]] || {
+            echo "::error::Expected PostgreSQL 17; refusing to create a dump with a mismatched client."
+            exit 1
+          }
+
+      - name: Create Supabase-aware logical dumps (roles, schema, data)
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p "$RUNNER_TEMP/db-backup"
+
+          # Supabase CLI excludes managed internal schemas and reserved platform roles.
+          # The CLI runs pg_dump inside its supported Supabase Postgres container.
+          supabase db dump --db-url "$SUPABASE_DB_URL" \
+            -f "$RUNNER_TEMP/db-backup/roles.sql" --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" \
+            -f "$RUNNER_TEMP/db-backup/schema.sql"
+          supabase db dump --db-url "$SUPABASE_DB_URL" \
+            -f "$RUNNER_TEMP/db-backup/data.sql" --data-only --use-copy
+
+          test -f "$RUNNER_TEMP/db-backup/roles.sql"
+          test -s "$RUNNER_TEMP/db-backup/schema.sql"
+          test -s "$RUNNER_TEMP/db-backup/data.sql"
+          chmod 600 "$RUNNER_TEMP/db-backup/"*.sql
+
+          source_size="$(docker run --rm --env SUPABASE_DB_URL postgres:17-bookworm bash -lc 'psql "$SUPABASE_DB_URL" -XAtqc "SELECT pg_database_size(current_database())"')"
+          [[ "$source_size" =~ ^[0-9]+$ && "$source_size" -gt 0 ]] || {
+            echo "::error::Unable to obtain canonical PostgreSQL source size."
+            exit 1
+          }
+
+          python3 - "$RUNNER_TEMP/db-backup" "$source_size" "$GITHUB_RUN_ID" <<'PY'
+          import hashlib
+          import json
+          import sys
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          folder = Path(sys.argv[1])
+          source_size = int(sys.argv[2])
+          run_id = sys.argv[3]
+          manifest = {
+              "project_ref": "qkzmpxyefuqdhyxwfjcw",
+              "database_engine": "PostgreSQL",
+              "source_major_version": 17,
+              "source_database_bytes": source_size,
+              "backup_method": "supabase-cli-logical-dump",
+              "generated_at": datetime.now(timezone.utc).isoformat(),
+              "github_run_id": run_id,
+              "files": {},
+              "scope_note": "Supabase CLI excludes platform-managed schemas (including auth/storage and extension schemas); this artifact is not a full service-control-plane backup."
+          }
+          for name in ("roles.sql", "schema.sql", "data.sql"):
+              path = folder / name
+              if not path.is_file():
+                  raise SystemExit(f"Required dump file missing: {name}")
+              payload = path.read_bytes()
+              manifest["files"][name] = {
+                  "bytes": len(payload),
+                  "sha256": hashlib.sha256(payload).hexdigest(),
+              }
+          output = folder / "manifest.json"
+          output.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          output.chmod(0o600)
+          print("Supabase logical dump files and checksums recorded; no database content or credentials printed.")
+          PY
+
+      - name: Initialize encrypted Restic repository only when the EU bucket is empty
+        shell: bash
+        run: |
+          set -euo pipefail
+          if restic cat config >/dev/null 2>&1; then
+            echo "Existing encrypted Restic repository detected."
+            exit 0
+          fi
+
+          echo "Restic config unavailable; checking the dedicated EU bucket before initialization."
+          object_count="$(aws s3api list-objects-v2 \
+            --bucket "$S3_BUCKET" \
+            --max-keys 1 \
+            --endpoint-url "$S3_ENDPOINT" \
+            --region "$S3_REGION" \
+            --query 'length(Contents || `[]`)' \
+            --output text)"
+
+          if [[ "$object_count" != "0" ]]; then
+            echo "::error::EU bucket is not empty but Restic config is unavailable. Refusing to initialize or overwrite anything."
+            exit 1
+          fi
+
+          restic init
+
+      - name: Upload encrypted backup and tag the canonical project
+        shell: bash
+        run: |
+          set -euo pipefail
+          restic backup "$RUNNER_TEMP/db-backup" \
+            --host neotechzgz-supabase \
+            --tag neotechzgz \
+            --tag supabase-postgresql \
+            --tag project-qkzmpxyefuqdhyxwfjcw \
+            --tag eu-jurisdiction
+
+      - name: Verify snapshot and encrypted repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          restic snapshots --latest 1 --tag project-qkzmpxyefuqdhyxwfjcw
+          restic check --read-data-subset=5%
+
+      - name: Restore the encrypted snapshot into an isolated Supabase local stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          restore_root="$RUNNER_TEMP/restic-restore-$GITHUB_RUN_ID"
+          restore_project="$RUNNER_TEMP/supabase-restore-$GITHUB_RUN_ID"
+          cleanup_restore() {
+            if [[ -d "$restore_project" ]]; then
+              (cd "$restore_project" && supabase stop --no-backup >/dev/null 2>&1) || true
+            fi
+            rm -rf "$restore_root" "$restore_project"
+          }
+          trap cleanup_restore EXIT
+
+          mkdir -p "$restore_root" "$restore_project"
+          restic restore latest \
+            --tag project-qkzmpxyefuqdhyxwfjcw \
+            --target "$restore_root"
+
+          for name in roles.sql schema.sql data.sql manifest.json; do
+            restored="$(find "$restore_root" -type f -name "$name" -print -quit)"
+            [[ -n "$restored" && -s "$restored" || ( "$name" == "roles.sql" && -n "$restored" ) ]] || {
+              echo "::error::Restic restore is missing required file: $name"
+              exit 1
+            }
+            source_file="$RUNNER_TEMP/db-backup/$name"
+            source_sha="$(sha256sum "$source_file" | cut -d ' ' -f 1)"
+            restored_sha="$(sha256sum "$restored" | cut -d ' ' -f 1)"
+            [[ "$source_sha" == "$restored_sha" ]] || {
+              echo "::error::Restic restore checksum mismatch for $name"
+              exit 1
+            }
+            cp "$restored" "$restore_project/$name"
+            chmod 600 "$restore_project/$name"
+          done
+          echo "Encrypted Restic snapshot decrypted and all dump checksums verified."
+
+          cd "$restore_project"
+          supabase init >/dev/null
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("supabase/config.toml")
+          text = path.read_text(encoding="utf-8")
+          section = re.search(r"(?ms)^\[db\]\s*.*?(?=^\[|\Z)", text)
+          if not section:
+              raise SystemExit("Generated Supabase config has no [db] section")
+          block = section.group(0)
+          if re.search(r"(?m)^major_version\s*=", block):
+              block = re.sub(r"(?m)^major_version\s*=.*$", "major_version = 17", block, count=1)
+          else:
+              block = block.rstrip() + "\nmajor_version = 17\n"
+          text = text[:section.start()] + block + text[section.end():]
+          path.write_text(text, encoding="utf-8")
+          PY
+
+          supabase start > "$RUNNER_TEMP/supabase-start-$GITHUB_RUN_ID.log" 2>&1 || {
+            echo "::error::Isolated Supabase local stack failed to start."
+            grep -Ei 'error|failed|fatal' "$RUNNER_TEMP/supabase-start-$GITHUB_RUN_ID.log" | tail -30 || true
+            exit 1
+          }
+
+          # The CLI initializes an isolated Supabase-compatible PostgreSQL 17 target.
+          # The restore targets only localhost and never references the production URL.
+          docker run --rm --network host \
+            --volume "$restore_project:/restore:ro" \
+            postgres:17-bookworm bash -lc '
+              set -euo pipefail
+              psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+                -X --single-transaction --set ON_ERROR_STOP=1 \
+                --file /restore/roles.sql \
+                --file /restore/schema.sql \
+                --command "SET session_replication_role = replica" \
+                --file /restore/data.sql
+            '
+
+          verification="$(docker run --rm --network host \
+            postgres:17-bookworm psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" \
+              -XAtF '|' -c "SELECT
+                (SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'),
+                (SELECT count(*) FROM pg_policies WHERE schemaname='public'),
+                (SELECT count(*) FROM public.profiles),
+                pg_database_size(current_database())")"
+
+          IFS='|' read -r table_count policy_count profile_count restored_size <<< "$verification"
+          [[ "$table_count" =~ ^[0-9]+$ && "$table_count" -gt 0 ]] || {
+            echo "::error::Restored Supabase database has no public base tables."
+            exit 1
+          }
+          [[ "$policy_count" =~ ^[0-9]+$ && "$policy_count" -gt 0 ]] || {
+            echo "::error::Restored Supabase database has no public RLS policies."
+            exit 1
+          }
+          [[ "$profile_count" =~ ^[0-9]+$ ]] || {
+            echo "::error::Could not verify the restored profiles table."
+            exit 1
+          }
+          [[ "$restored_size" =~ ^[0-9]+$ && "$restored_size" -gt 0 ]] || {
+            echo "::error::Restored Supabase database size is invalid."
+            exit 1
+          }
+
+          echo "Supabase restore drill passed: PostgreSQL 17, public_tables=$table_count, public_policies=$policy_count, profiles=$profile_count, restored_bytes=$restored_size."
+          echo "The isolated Supabase containers and decrypted SQL files are removed by cleanup."
+
+      - name: Apply retention policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          restic forget --tag project-qkzmpxyefuqdhyxwfjcw --keep-daily 7 --keep-weekly 4 --prune
+
+      - name: Remove local plaintext dump
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/db-backup"
