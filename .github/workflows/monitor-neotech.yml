@@ -1,22 +1,31 @@
 name: NeoTechZGZ availability monitor
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/monitor-neotech.yml"
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
-
-permissions:
-  contents: read
+    inputs:
+      test_alert:
+        description: "Create a test alert assigned to the repository owner"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: neotechzgz-availability-monitor
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   monitor:
     name: Check public availability, DNS and TLS
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Check health endpoint
         shell: bash
@@ -68,3 +77,118 @@ jobs:
             -servername neotechzgz.vercel.app </dev/null 2>/dev/null \
             | openssl x509 -noout -checkend 1814400
           echo "TLS certificate has more than 21 days remaining"
+
+  notify:
+    name: Notify and recover GitHub incident
+    if: always()
+    needs: monitor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      issues: write
+    steps:
+      - name: Open or close the alert assigned to the repository owner
+        shell: bash
+        env:
+          GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          REPOSITORY: "${{ github.repository }}"
+          MONITOR_RESULT: "${{ needs.monitor.result }}"
+          TEST_ALERT: "${{ github.event_name == 'workflow_dispatch' && inputs.test_alert == true }}"
+          RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          COMMIT_SHA: "${{ github.sha }}"
+          EVENT_NAME: "${{ github.event_name }}"
+        run: |
+          set -euo pipefail
+          api="https://api.github.com/repos/$REPOSITORY"
+          incident_title="[NeoTechZGZ] Monitor de disponibilidad"
+          test_title="[NeoTechZGZ] Prueba del canal de alertas"
+
+          find_open_issue() {
+            local title="$1"
+            curl --fail --silent --show-error \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "$api/issues?state=open&per_page=100" \
+              | jq -r --arg title "$title" \
+                '[.[] | select(.title == $title and (.pull_request | not))][0].number // empty'
+          }
+
+          write_issue() {
+            local title="$1"
+            local body="$2"
+            local number="$3"
+            local payload
+            payload="$(jq -n --arg title "$title" --arg body "$body" \
+              --argjson assignees '["Jasondevtech276"]' \
+              '{title:$title,body:$body,assignees:$assignees}')"
+
+            if [[ -n "$number" ]]; then
+              curl --fail --silent --show-error -X PATCH \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/json" \
+                "$api/issues/$number" -d "$payload" >/dev/null
+              echo "Updated alert issue #$number"
+            else
+              curl --fail --silent --show-error -X POST \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/json" \
+                "$api/issues" -d "$payload" \
+                | jq -r '"Created alert issue #\(.number)"'
+            fi
+          }
+
+          if [[ "$TEST_ALERT" == "true" ]]; then
+            body="$(cat <<EOF
+          Test controlado del canal de notificaciones.
+
+          - Destinatario: @Jasondevtech276
+          - Credencial: GITHUB_TOKEN efímero, permiso issues:write
+          - Ejecución: $RUN_URL
+          - Fecha UTC: $(date -u +%FT%TZ)
+
+          Cierra este issue después de confirmar la notificación.
+          EOF
+          )"
+            number="$(find_open_issue "$test_title")"
+            write_issue "$test_title" "$body" "$number"
+            exit 0
+          fi
+
+          if [[ "$MONITOR_RESULT" != "success" ]]; then
+            body="$(cat <<EOF
+          El monitor de NeoTech ZGZ ha detectado una incidencia.
+
+          - Resultado del job: $MONITOR_RESULT
+          - Evento: $EVENT_NAME
+          - Commit: $COMMIT_SHA
+          - Ejecución: $RUN_URL
+          - Fecha UTC: $(date -u +%FT%TZ)
+
+          Comprueba el endpoint de salud, DNS, cabeceras de seguridad y certificado TLS. El issue se cerrará automáticamente cuando una ejecución posterior termine correctamente.
+          EOF
+          )"
+            number="$(find_open_issue "$incident_title")"
+            write_issue "$incident_title" "$body" "$number"
+          else
+            number="$(find_open_issue "$incident_title")"
+            if [[ -n "$number" ]]; then
+              body="$(cat <<EOF
+          Monitor recuperado: las comprobaciones han vuelto a pasar.
+
+          - Ejecución de recuperación: $RUN_URL
+          - Fecha UTC: $(date -u +%FT%TZ)
+          EOF
+          )"
+              payload="$(jq -n --arg body "$body" '{state:"closed",state_reason:"completed",body:$body}')"
+              curl --fail --silent --show-error -X PATCH \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/json" \
+                "$api/issues/$number" -d "$payload" >/dev/null
+              echo "Closed recovered alert issue #$number"
+            else
+              echo "Monitor healthy; no open incident to close."
+            fi
+          fi
