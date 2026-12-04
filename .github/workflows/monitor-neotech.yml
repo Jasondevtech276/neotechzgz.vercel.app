@@ -73,13 +73,6 @@ jobs:
             | openssl x509 -noout -checkend 1814400
           echo "TLS certificate has more than 21 days remaining"
 
-      - name: Simulate an alert to validate the notification channel
-        if: github.ref == 'refs/heads/ops/monitoring-alerts-validation'
-        shell: bash
-        run: |
-          echo "Intentional alert-channel validation failure"
-          exit 1
-
       - name: Create or update GitHub notification issue
         if: failure()
         env:
