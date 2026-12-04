@@ -157,11 +157,94 @@ jobs:
           restic snapshots --latest 1 --tag project-qkzmpxyefuqdhyxwfjcw
           restic check --read-data-subset=5%
 
+      - name: Restore encrypted snapshot into ephemeral PostgreSQL 17 and validate it
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+
+          restore_root="$RUNNER_TEMP/restic-restore-$GITHUB_RUN_ID"
+          restore_container="neotechzgz-restore-$GITHUB_RUN_ID"
+          dump_name="neotechzgz-$GITHUB_RUN_ID.dump"
+          restore_password="$(openssl rand -hex 32)"
+
+          cleanup_restore() {
+            docker rm --force "$restore_container" >/dev/null 2>&1 || true
+            rm -rf "$restore_root"
+          }
+          trap cleanup_restore EXIT
+
+          mkdir -p "$restore_root"
+          restic restore latest \
+            --tag project-qkzmpxyefuqdhyxwfjcw \
+            --target "$restore_root"
+
+          restored_dump="$(find "$restore_root" -type f -name "$dump_name" -print -quit)"
+          [[ -n "$restored_dump" && -s "$restored_dump" ]] || {
+            echo "::error::Restic restore did not produce the expected PostgreSQL dump."
+            exit 1
+          }
+
+          source_sha="$(sha256sum "$RUNNER_TEMP/db-backup/$dump_name" | cut -d ' ' -f 1)"
+          restored_sha="$(sha256sum "$restored_dump" | cut -d ' ' -f 1)"
+          [[ "$source_sha" == "$restored_sha" ]] || {
+            echo "::error::Restored encrypted snapshot checksum does not match the source dump."
+            exit 1
+          }
+          echo "Encrypted snapshot restored; SHA-256 matches the source dump."
+
+          docker run --detach --name "$restore_container" \
+            --publish 127.0.0.1:55432:5432 \
+            --env POSTGRES_PASSWORD="$restore_password" \
+            postgres:17-bookworm >/dev/null
+
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec "$restore_container" pg_isready --username postgres --quiet; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          [[ "$ready" -eq 1 ]] || {
+            echo "::error::Ephemeral PostgreSQL 17 did not become ready."
+            exit 1
+          }
+
+          docker exec "$restore_container" createdb --username postgres neotechzgz_restore
+
+          docker run --rm \
+            --network "container:$restore_container" \
+            --volume "$restored_dump:/restore.dump:ro" \
+            --env PGPASSWORD="$restore_password" \
+            postgres:17-bookworm \
+            pg_restore --host 127.0.0.1 --username postgres \
+              --dbname neotechzgz_restore --no-owner --no-acl \
+              --exit-on-error --single-transaction /restore.dump
+
+          table_count="$(docker exec --env PGPASSWORD="$restore_password" "$restore_container" \
+            psql --username postgres --dbname neotechzgz_restore -XAtqc \
+            "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'")"
+          [[ "$table_count" =~ ^[0-9]+$ && "$table_count" -gt 0 ]] || {
+            echo "::error::Restored database has no public base tables."
+            exit 1
+          }
+
+          restored_size="$(docker exec --env PGPASSWORD="$restore_password" "$restore_container" \
+            psql --username postgres --dbname neotechzgz_restore -XAtqc \
+            "SELECT pg_database_size('neotechzgz_restore')")"
+          [[ "$restored_size" =~ ^[0-9]+$ && "$restored_size" -gt 0 ]] || {
+            echo "::error::Restored database size is invalid."
+            exit 1
+          }
+          echo "Restore drill passed: PostgreSQL 17, public_tables=$table_count, restored_bytes=$restored_size."
+          echo "The temporary PostgreSQL container and restored plaintext are removed at the end of this step."
+
       - name: Apply retention policy
         shell: bash
         run: |
           set -euo pipefail
-          restic forget --keep-daily 7 --keep-weekly 4 --prune
+          restic forget --tag project-qkzmpxyefuqdhyxwfjcw --keep-daily 7 --keep-weekly 4 --prune
 
       - name: Remove local plaintext dump
         if: always()
