@@ -122,7 +122,11 @@ export async function POST(request: Request) {
       throw new Error('Stripe event claim failed')
     }
 
-    if (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded') {
+    if (
+      event.type === 'checkout.session.completed' ||
+      event.type === 'checkout.session.async_payment_succeeded' ||
+      event.type === 'checkout.session.async_payment_failed'
+    ) {
       const eventSession = event.data.object as Stripe.Checkout.Session
       const userId = eventSession.metadata?.user_id ?? eventSession.client_reference_id
       const productId = eventSession.metadata?.product_id
@@ -149,7 +153,7 @@ export async function POST(request: Request) {
         const linePriceId = line ? (typeof line.price === 'string' ? line.price : line.price?.id) : undefined
         if (
           price.livemode !== event.livemode ||
-          (product.mode === 'subscription' && !price.recurring) ||
+          (product.mode === 'subscription' && (!price.recurring || price.recurring.interval !== 'month' || price.recurring.interval_count !== 1)) ||
           (product.mode === 'payment' && Boolean(price.recurring)) ||
           linePriceId !== session.metadata?.stripe_price_id ||
           line?.quantity !== 1 ||
@@ -160,27 +164,60 @@ export async function POST(request: Request) {
           throw new Error('Checkout line item does not match configured Stripe Price')
         }
 
-        // checkout.session.completed can be unpaid for asynchronous payment methods.
-        // Never mark it paid unless Stripe's current session confirms payment.
-        if (session.payment_status === 'paid') {
-          const result = await admin.from('payments')
-            .upsert({
-              user_id: userId,
-              stripe_session_id: session.id,
-              stripe_customer_id: typeof session.customer === 'string' ? session.customer : null,
-              stripe_subscription_id: typeof session.subscription === 'string' ? session.subscription : null,
-              product_id: product.id,
-              status: 'paid',
-              amount_cents: session.amount_total ?? 0,
-              updated_at: new Date().toISOString(),
-            }, { onConflict: 'stripe_session_id' }).select('id')
-          requirePersistedRows(result)
-        } else if (event.type === 'checkout.session.async_payment_succeeded') {
+        const paymentStatus =
+          event.type === 'checkout.session.async_payment_failed'
+            ? 'failed'
+            : session.payment_status === 'paid'
+              ? 'paid'
+              : 'pending'
+
+        if (event.type === 'checkout.session.async_payment_succeeded' && session.payment_status !== 'paid') {
           throw new Error('Stripe reports async success but current session is not paid')
         }
+
+        let subscriptionId: string | null = null
+        let subscriptionStatus: string | null = null
+        let currentPeriodEnd: string | null = null
+        if (product.mode === 'subscription') {
+          subscriptionId = typeof session.subscription === 'string'
+            ? session.subscription
+            : session.subscription?.id ?? null
+          if (!subscriptionId) throw new Error('Subscription Checkout session has no subscription ID')
+
+          const subscription = await stripe.subscriptions.retrieve(subscriptionId)
+          if (subscription.livemode !== event.livemode) throw new Error('Subscription mode mismatch')
+          subscriptionStatus = subscription.status
+          currentPeriodEnd = subscription.items.data[0]?.current_period_end
+            ? new Date(subscription.items.data[0].current_period_end * 1000).toISOString()
+            : null
+        }
+
+        // Persist pending as well as paid/failed sessions so asynchronous payment
+        // outcomes can update one stable row, regardless of event delivery order.
+        const result = await admin.from('payments')
+          .upsert({
+            user_id: userId,
+            stripe_session_id: session.id,
+            stripe_customer_id: typeof session.customer === 'string' ? session.customer : null,
+            stripe_subscription_id: subscriptionId,
+            product_id: product.id,
+            status: paymentStatus,
+            subscription_status: subscriptionStatus,
+            current_period_end: currentPeriodEnd,
+            amount_cents: session.amount_total ?? 0,
+            updated_at: new Date().toISOString(),
+          }, { onConflict: 'stripe_session_id' }).select('id')
+        requirePersistedRows(result)
       }
-    } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
+    } else if ([
+      'customer.subscription.created',
+      'customer.subscription.updated',
+      'customer.subscription.deleted',
+      'customer.subscription.paused',
+      'customer.subscription.resumed',
+    ].includes(event.type)) {
       const subscription = event.data.object as Stripe.Subscription
+      if (subscription.livemode !== event.livemode) throw new Error('Subscription mode mismatch')
       const result = await admin.from('payments')
         .update({
           subscription_status: subscription.status,
