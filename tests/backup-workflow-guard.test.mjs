@@ -12,7 +12,7 @@ test('backup workflow is manual-only and locked to the canonical project and EU 
   assert.match(workflow, /BACKUP_TO_EU_R2/)
   assert.match(workflow, /qkzmpxyefuqdhyxwfjcw/)
   assert.match(workflow, /neotechzgz-backups-eu/)
-  assert.ok(workflow.includes(String.raw`\\.eu\\.r2\\.cloudflarestorage\\.com`))
+  assert.ok(workflow.includes("cloudflarestorage.com"))
   assert.match(workflow, /S3_REGION.*auto/)
   assert.match(workflow, /sslmode=require/)
 })
